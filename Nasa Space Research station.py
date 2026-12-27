@@ -1,6 +1,24 @@
 
 import requests
 import math
+import csv
+import html
+import re
+import tempfile
+import webbrowser
+from pathlib import Path
+from urllib.parse import quote, urlparse
+
+PLANET_FIELDS = (
+    "pl_name", "hostname", "discoverymethod", "disc_year", "pl_rade",
+    "pl_bmasse", "pl_orbper", "pl_eqt", "sy_dist",
+)
+PLOT_FIELDS = (
+    ("pl_bmasse", "Mass", "Earth masses"),
+    ("pl_rade", "Radius", "Earth radii"),
+    ("pl_orbper", "Orbital period", "Days"),
+    ("pl_eqt", "Equilibrium temperature", "K"),
+)
 
 
 # ==========================================
@@ -72,7 +90,94 @@ def display_planet(planet):
     print("=" * 45)
 
 
-def compare_planets():
+def retrieve_planet(name, history):
+    planet = load_exoplanet(name)
+    if planet:
+        history[planet["pl_name"].casefold()] = planet
+    return planet
+
+
+def find_planet_image(name):
+    """Find a NASA library image whose title identifies this planet."""
+    parts = re.findall(r"[A-Za-z0-9]+", name)
+    if not parts:
+        return None
+    pattern = re.compile(r"(?<![A-Za-z0-9])" + r"[\s-]*".join(map(re.escape, parts))
+                         + r"(?![A-Za-z0-9])", re.IGNORECASE)
+    # NASA often indexes designations without the space before the planet letter.
+    compact = re.sub(r"\s+([a-z])$", r"\1", name.strip(), flags=re.IGNORECASE)
+    queries = list(dict.fromkeys([compact, name, re.sub(r"\s+[a-z]$", "", name.strip(), flags=re.IGNORECASE)]))
+    for query in queries:
+        response = requests.get("https://images-api.nasa.gov/search", params={
+            "q": query, "media_type": "image", "page_size": 30,
+        }, timeout=20)
+        response.raise_for_status()
+        payload = response.json()
+        items = payload.get("collection", {}).get("items", []) if isinstance(payload, dict) else []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            data = item.get("data") or []
+            if not data or not isinstance(data[0], dict):
+                continue
+            info = data[0]
+            if not pattern.search(str(info.get("title", ""))) or not info.get("nasa_id"):
+                continue
+            for link in item.get("links") or []:
+                url = link.get("href", "") if isinstance(link, dict) else ""
+                parsed = urlparse(url)
+                if parsed.scheme == "https" and parsed.hostname == "images-assets.nasa.gov":
+                    return {"url": url, "title": info.get("title", ""),
+                            "id": info["nasa_id"],
+                            "credit": info.get("secondary_creator") or info.get("center") or "NASA Image and Video Library"}
+    return None
+
+
+def view_planet_images(planets):
+    """Open an opt-in browser view with one or two credited images."""
+    if input("View NASA imagery in your browser? [y/N]: ").strip().lower() != "y":
+        return
+    cards = []
+    found = False
+    for planet in planets:
+        name = planet["pl_name"]
+        try:
+            image = find_planet_image(name)
+        except (requests.RequestException, ValueError) as error:
+            print(f"Image search failed for {name}: {error}")
+            image = None
+        heading = html.escape(name)
+        if image:
+            found = True
+            source = "https://images.nasa.gov/details/" + quote(str(image["id"]), safe="")
+            cards.append(f'<section><h2>{heading}</h2><img src="{html.escape(image["url"], quote=True)}" '
+                         f'alt="{heading}"><p>{html.escape(str(image["title"]))}</p>'
+                         f'<p>Credit: {html.escape(str(image["credit"]))} · '
+                         f'<a href="{html.escape(source, quote=True)}">NASA source</a></p></section>')
+        else:
+            cards.append(f'<section><h2>{heading}</h2><p>No matching NASA image found.</p></section>')
+    if not found:
+        print("No NASA images available to display.")
+        return
+    page = ('<!doctype html><html lang="en"><meta charset="utf-8"><title>Planet imagery</title>'
+            '<style>body{font:16px system-ui;background:#101827;color:#eef4ff;margin:2rem}'
+            'main{display:flex;gap:1.5rem;flex-wrap:wrap}section{background:#202e43;padding:1rem;'
+            'border-radius:12px;flex:1;min-width:250px}img{width:100%;max-width:700px;height:auto}'
+            'a{color:#9dd5ff}</style><h1>NASA planet imagery</h1>'
+            '<p>Images may be artist concepts or observations. See each NASA source for details.</p>'
+            '<main>' + ''.join(cards) + '</main></html>')
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".html",
+                                         prefix="nasa_planets_", delete=False) as file:
+            file.write(page)
+            path = Path(file.name).resolve()
+        if not webbrowser.open(path.as_uri()):
+            print(f"Open this page in your browser: {path}")
+    except (OSError, webbrowser.Error) as error:
+        print(f"Could not open image viewer: {error}")
+
+
+def compare_planets(history):
     print("\n--- COMPARE EXOPLANETS ---")
     first_name = input("First planet (blank to cancel): ").strip()
     if not first_name:
@@ -82,11 +187,11 @@ def compare_planets():
         return
 
     try:
-        first = load_exoplanet(first_name)
+        first = retrieve_planet(first_name, history)
         if not first:
             print(f"No matching exoplanet found for {first_name}.")
             return
-        second = load_exoplanet(second_name)
+        second = retrieve_planet(second_name, history)
         if not second:
             print(f"No matching exoplanet found for {second_name}.")
             return
@@ -111,19 +216,102 @@ def compare_planets():
     for key, label, unit in measurements:
         print(f"{label:<22} {measurement(first.get(key), unit):<25} "
               f"{measurement(second.get(key), unit)}")
+    view_planet_images([first, second])
 
 
-def exoplanet_menu():
+def show_history(history):
+    planets = list(history.values())
+    if not planets:
+        print("No planets researched this session.")
+    for index, planet in enumerate(planets, 1):
+        print(f"{index}. {planet['pl_name']}")
+    return planets
+
+
+def export_csv(history):
+    if not history:
+        print("Search for or compare planets first.")
+        return
+    path = Path(input("CSV filename [exoplanets.csv]: ").strip() or "exoplanets.csv").expanduser()
+    try:
+        with path.open("x", newline="", encoding="utf-8") as file:
+            writer = csv.DictWriter(file, fieldnames=PLANET_FIELDS, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(history.values())
+        print(f"Saved CSV to {path.resolve()}")
+    except OSError as error:
+        print(f"Could not save CSV: {error}")
+
+
+def plot_comparison(history):
+    if len(history) < 2:
+        print("Search for or compare at least two distinct planets first.")
+        return
+    try:
+        from matplotlib.figure import Figure
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+    except ImportError:
+        print("Plotting requires Matplotlib. Install it with: python -m pip install matplotlib")
+        return
+
+    planets = show_history(history)
+    try:
+        choices = input("Choose two planet numbers separated by a comma: ").split(",")
+        a, b = (int(choice.strip()) for choice in choices)
+        if a == b or not (1 <= a <= len(planets) and 1 <= b <= len(planets)):
+            raise ValueError
+    except ValueError:
+        print("Enter two different numbers from the list, such as 1,2.")
+        return
+
+    selected = [planets[a - 1], planets[b - 1]]
+    names = [planet["pl_name"] for planet in selected]
+    figure = Figure(figsize=(10, 7), layout="constrained")
+    FigureCanvasAgg(figure)
+    axes = figure.subplots(2, 2)
+    for axis, (key, label, unit) in zip(axes.flat, PLOT_FIELDS):
+        axis.set_title(label)
+        axis.set_ylabel(unit)
+        axis.set_xticks([0, 1], names, rotation=12)
+        for index, planet in enumerate(selected):
+            value = planet.get(key)
+            if isinstance(value, (int, float)) and math.isfinite(value):
+                axis.bar(index, value, color=("#2878b5", "#e38b2c")[index])
+            else:
+                axis.text(index, 0.05, "Unavailable", ha="center", transform=axis.get_xaxis_transform())
+    figure.suptitle("Exoplanet comparison")
+    path = Path(input("PNG filename [planet_comparison.png]: ").strip() or "planet_comparison.png").expanduser()
+    try:
+        with path.open("xb") as file:
+            figure.savefig(file, format="png", dpi=150)
+        print(f"Saved plot to {path.resolve()}")
+    except OSError as error:
+        print(f"Could not save plot: {error}")
+
+
+def exoplanet_menu(history):
     while True:
         print("\n--- EXOPLANET RESEARCH ---")
         print("1. Search planet")
         print("2. Compare two planets")
+        print("3. Export session to CSV")
+        print("4. View session history")
+        print("5. Save comparison plot")
         print("0. Back to main menu")
         choice = input("\nSelect an option: ").strip()
         if choice == "0":
             break
         if choice == "2":
-            compare_planets()
+            compare_planets(history)
+            continue
+        if choice == "3":
+            export_csv(history)
+            continue
+        if choice == "4":
+            show_history(history)
+            continue
+        if choice == "5":
+            plot_comparison(history)
             continue
         if choice != "1":
             print("Invalid selection. Try again.")
@@ -132,9 +320,10 @@ def exoplanet_menu():
         if not planet_name:
             continue
         try:
-            planet = load_exoplanet(planet_name)
+            planet = retrieve_planet(planet_name, history)
             if planet:
                 display_planet(planet)
+                view_planet_images([planet])
             else:
                 print("No matching exoplanet found.")
         except requests.RequestException as error:
@@ -193,7 +382,7 @@ Atmospheric composition and UV emissions.
 # ==========================================
 
 def main():
-
+    history = {}
     while True:
 
         print("\n")
@@ -209,7 +398,7 @@ def main():
 
         if choice == "1":
 
-            exoplanet_menu()
+            exoplanet_menu(history)
 
         elif choice == "2":
 
