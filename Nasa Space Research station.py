@@ -9,6 +9,8 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
+from station_ui import PALETTE, menu_choice, notice, render_menu, render_table
+
 PLANET_FIELDS = (
     "pl_name", "hostname", "discoverymethod", "disc_year", "pl_rade",
     "pl_bmasse", "pl_orbper", "pl_eqt", "sy_dist",
@@ -71,10 +73,7 @@ def display_planet(planet):
         "sy_dist": "Distance (Parsecs)"
     }
 
-    print("\n" + "=" * 45)
-    print("           EXOPLANET INFORMATION")
-    print("=" * 45)
-
+    rows = []
     for key, label in fields.items():
 
         value = planet.get(key)
@@ -85,9 +84,8 @@ def display_planet(planet):
         if isinstance(value, float) and math.isnan(value):
             continue
 
-        print(f"{label:<25}: {value}")
-
-    print("=" * 45)
+        rows.append((label, value))
+    render_table("Exoplanet information", ("Measurement", "Value"), rows)
 
 
 def retrieve_planet(name, history):
@@ -135,7 +133,7 @@ def find_planet_image(name):
 
 def view_planet_images(planets):
     """Open an opt-in browser view with one or two credited images."""
-    if input("View NASA imagery in your browser? [y/N]: ").strip().lower() != "y":
+    if input("View NASA imagery in your browser? [y/n]: ").strip().lower() != "y":
         return
     cards = []
     found = False
@@ -211,11 +209,9 @@ def compare_planets(history):
             return "Unavailable"
         return f"{round(value, 3) if isinstance(value, float) else value} {unit}"
 
-    print("\n--- PLANET COMPARISON ---")
-    print(f"{'Measurement':<22} {first['pl_name']:<25} {second['pl_name']}")
-    for key, label, unit in measurements:
-        print(f"{label:<22} {measurement(first.get(key), unit):<25} "
-              f"{measurement(second.get(key), unit)}")
+    rows = [(label, measurement(first.get(key), unit), measurement(second.get(key), unit))
+            for key, label, unit in measurements]
+    render_table("Planet comparison", ("Measurement", first["pl_name"], second["pl_name"]), rows)
     view_planet_images([first, second])
 
 
@@ -238,9 +234,9 @@ def export_csv(history):
             writer = csv.DictWriter(file, fieldnames=PLANET_FIELDS, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(history.values())
-        print(f"Saved CSV to {path.resolve()}")
+        notice(f"Saved CSV to {path.resolve()}", "station.success")
     except OSError as error:
-        print(f"Could not save CSV: {error}")
+        notice(f"Could not save CSV: {error}", "station.error")
 
 
 def plot_comparison(history):
@@ -276,7 +272,7 @@ def plot_comparison(history):
         for index, planet in enumerate(selected):
             value = planet.get(key)
             if isinstance(value, (int, float)) and math.isfinite(value):
-                axis.bar(index, value, color=("#2878b5", "#e38b2c")[index])
+                axis.bar(index, value, color=(PALETTE["blue"], PALETTE["orange"])[index])
             else:
                 axis.text(index, 0.05, "Unavailable", ha="center", transform=axis.get_xaxis_transform())
     figure.suptitle("Exoplanet comparison")
@@ -284,21 +280,17 @@ def plot_comparison(history):
     try:
         with path.open("xb") as file:
             figure.savefig(file, format="png", dpi=150)
-        print(f"Saved plot to {path.resolve()}")
+        notice(f"Saved plot to {path.resolve()}", "station.success")
     except OSError as error:
-        print(f"Could not save plot: {error}")
+        notice(f"Could not save plot: {error}", "station.error")
 
 
 def exoplanet_menu(history):
     while True:
-        print("\n--- EXOPLANET RESEARCH ---")
-        print("1. Search planet")
-        print("2. Compare two planets")
-        print("3. Export session to CSV")
-        print("4. View session history")
-        print("5. Save comparison plot")
-        print("0. Back to main menu")
-        choice = input("\nSelect an option: ").strip()
+        render_menu("Exoplanet research", ((1, "Search planet"), (2, "Compare two planets"),
+                    (3, "Export session to CSV"), (4, "View session history"),
+                    (5, "Save comparison plot"), (0, "Back to main menu")))
+        choice = menu_choice()
         if choice == "0":
             break
         if choice == "2":
@@ -314,9 +306,9 @@ def exoplanet_menu(history):
             plot_comparison(history)
             continue
         if choice != "1":
-            print("Invalid selection. Try again.")
+            notice("Invalid selection. Try again.", "station.warning")
             continue
-        planet_name = input("Planet (blank to cancel): ").strip()
+        planet_name = input("Input Planet (blank to cancel): ").strip()
         if not planet_name:
             continue
         try:
@@ -325,11 +317,11 @@ def exoplanet_menu(history):
                 display_planet(planet)
                 view_planet_images([planet])
             else:
-                print("No matching exoplanet found.")
+                notice("No matching exoplanet found.", "station.warning")
         except requests.RequestException as error:
-            print("API connection error:", error)
+            notice(f"API connection error: {error}", "station.error")
         except ValueError as error:
-            print("Invalid archive response:", error)
+            notice(f"Invalid archive response: {error}", "station.error")
 
 
 # ==========================================
@@ -384,17 +376,9 @@ Atmospheric composition and UV emissions.
 def main():
     history = {}
     while True:
-
-        print("\n")
-        print("=" * 45)
-        print("        NASA SPACE RESEARCH TOOLKIT")
-        print("=" * 45)
-
-        print("1. Exoplanet Lookup")
-        print("2. UV Spectrometer Information")
-        print("3. Exit")
-
-        choice = input("\nSelect an option: ").strip()
+        render_menu("NASA Space Research Toolkit", ((1, "Exoplanet Lookup"),
+                    (2, "UV Spectrometer Information"), (3, "Exit")))
+        choice = menu_choice()
 
         if choice == "1":
 
@@ -406,12 +390,12 @@ def main():
 
         elif choice == "3":
 
-            print("\nClosing research toolkit...")
+            notice("Closing research toolkit...", "station.success")
             break
 
         else:
 
-            print("\nInvalid selection. Try again.")
+            notice("Invalid selection. Try again.", "station.warning")
 
 
 if __name__ == "__main__":
