@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from station_ui import PALETTE, menu_choice, notice, render_menu, render_table
+from galileo_ui import galileo_menu
 
 PLANET_FIELDS = (
     "pl_name", "hostname", "discoverymethod", "disc_year", "pl_rade",
@@ -325,51 +326,6 @@ def exoplanet_menu(history):
 
 
 # ==========================================
-# GALILEO UV SPECTROMETER
-# ==========================================
-
-def uv_spectrometer():
-
-    print("\n" + "=" * 45)
-    print("       GALILEO UV SPECTROMETER")
-    print("=" * 45)
-
-    print(""" This IS ONLY A PREVIEW OF WHATS TO COME!!!
-Instrument: Ultraviolet Spectrometer (UVS)
-Mission: Galileo Orbiter
-
-Wavelength Coverage:
-113 - 432 nanometers
-
-Detector Channels:
-
-G Channel: 113 - 192 nm
-F Channel: 162 - 323 nm
-N Channel: 282 - 432 nm
-
-These channels overlap, which is useful when understanding the instrument's coverage.
-
-Scientific Applications:
-
-1. Ultraviolet spectral observations
-2. Planetary atmospheric studies
-3. Surface reflectance measurements
-4. Investigation of atmospheric emissions
-5. Study of Jupiter and its moons
-
-Research Target:
-Europa
-
-Primary Research Interest:
-Atmospheric composition and UV emissions.
-""")
-
-    print("=" * 45)
-
-    input("\nPress ENTER to return to the main menu...")
-
-
-# ==========================================
 # MAIN MENU
 # ==========================================
 
@@ -377,7 +333,7 @@ def main():
     history = {}
     while True:
         render_menu("NASA Space Research Toolkit", ((1, "Exoplanet Lookup"),
-                    (2, "UV Spectrometer Information"), (3, "Exit")))
+                    (2, "Galileo UV Spectrometer"), (3, "Exit")))
         choice = menu_choice()
 
         if choice == "1":
@@ -386,7 +342,7 @@ def main():
 
         elif choice == "2":
 
-            uv_spectrometer()
+            galileo_menu()
 
         elif choice == "3":
 
