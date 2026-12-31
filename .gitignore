@@ -1,0 +1,41 @@
+# Local settings and credentials
+/config/
+.env
+.env.*
+!.env.example
+secret_key
+field_encryption_key
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Python environments and caches
+.venv/
+.buildenv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# IDE and operating system files
+.idea/
+.vscode/
+*.iml
+Thumbs.db
+.DS_Store
+
+# Local research downloads, screenshots and default exports
+/data/galileo_uv/
+/pics/
+/exoplanets.csv
+/planet_comparison.png
+
+# Windows packaging output
+/build/
+/dist/
+*.spec
