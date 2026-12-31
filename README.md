@@ -1,88 +1,50 @@
 # NASA Space Research Toolkit
 
-A Python terminal toolkit for exploring exoplanet data from the NASA Exoplanet Archive and browsing or downloading Galileo UVS observations.
+A PySide6 desktop application for exploring NASA exoplanet records and browsing Galileo UVS observations.
 
 ## Setup
 
-Install Python 3, then open PowerShell in the project folder. For a fresh checkout, create a virtual environment and install the dependencies.
+For Windows x64, download `NASA-Toolkit.exe` from [GitHub Releases](https://github.com/jamisoncruz08-source/Nasa-Exoplanet-Toolkit/releases) and double-click it. Python is bundled. The executable is unsigned, so Windows may display a security prompt.
+
+## Building on Windows
+
+The first portable build used Windows 11 and Python 3.14.2 x64. Run these commands from the project root to recreate the build environment. The resulting executable is in `dist`.
+
+```powershell
+python -m venv .buildenv
+.\.buildenv\Scripts\python.exe -m pip install -r requirements-windows.txt
+.\build-windows.ps1
+```
+
+## Running from source
+
+From PowerShell in the project folder, create an environment and install dependencies.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install requests rich matplotlib
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
 ```
 
-Matplotlib is only needed for saving plots. You can omit it from the install command if you do not need plotting.
+The original `Nasa Space Research station.py` filename also launches the desktop app. Internet access is required for NASA searches, images and downloads.
 
-Run the toolkit with the same Python environment.
+## Features
 
-```powershell
-.\.venv\Scripts\python.exe "Nasa Space Research station.py"
-```
-
-If you already have a configured environment, use its Python executable. Internet access is required for NASA searches and images.
-
-## Using the toolkit
-
-The main menu opens **Exoplanet Lookup** or **Galileo UV Spectrometer**. Choose **Exit** to close the toolkit.
-
-In Exoplanet Lookup:
-
-| Option | Action |
-| --- | --- |
-| 1 | Search for a planet by its archive name, such as `Kepler-22 b`. Capitalization is ignored. |
-| 2 | Compare two planets by mass, radius, orbital period, and equilibrium temperature. |
-| 3 | Export the planets researched during this session to CSV. |
-| 4 | View the session history. |
-| 5 | Save a four-panel PNG comparison plot using two planets from the session. |
-| 0 | Return to the main menu. |
-
-After a successful search or comparison, enter `y` at the image prompt to open a browser view. Comparison images appear side by side when matches are available. NASA imagery can include artist concepts and observations. The viewer links to the NASA source and displays available credit information. Some planets have no matching image.
-
-Session history is kept in memory until the program exits. CSV and PNG exports use the filename you enter, or the displayed default. Existing files are not overwritten. Missing measurements may be absent from the information table and are marked unavailable in comparisons and plots.
-
-## Data sources
-
-- [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/) supplies planetary and host-star measurements through its TAP service.
-- [NASA Image and Video Library](https://images.nasa.gov/) supplies image search results and source links.
-
-The Galileo UV menu shows instrument information, browses observation metadata, and opens the archive guide. Choose **Browse observations** and press Enter for Europa, or enter another exact target name. Use `N` and `P` to page through results, enter a listed number for details and its PDS label link, or enter `B` to return. Results are cached while the Galileo menu is open. Raw spectral decoding and calibration are outside the current scope.
-
-After selecting an observation, enter `y` at **Download raw data and XML label?** to save the original `.DAT` and matching PDS `.xml` label under `data/galileo_uv/`. Downloads never overwrite existing files. The toolkit preserves the original bytes and does not decode or calibrate them.
-
-**Raw data disclaimer** — The `.DAT` file contains binary data and requires a compatible byte decoder to interpret its measurements. The toolkit does not currently include a decoder. The accompanying `.xml` file describes the product metadata.
-
-The included `C03A_URT_EUPHAS40` pair is an example Europa observation from the [PDS Galileo UVS bundle](https://atmos.nmsu.edu/PDS/data/PDS4/go_uvs_bundle/).
-
-## Galileo UVS index loader
-
-List Europa observations from the public PDS Atmospheres index:
-
-```powershell
-.\.venv\Scripts\python.exe galileo_uv.py --target EUROPA --limit 5
-```
-
-To read a saved copy of the index instead, pass `--index path\to\index.csv`. Target matching is case-insensitive and uses the full target name. The loader returns observation identifiers, UTC times, target names, label filenames, and reported file sizes. It does not decode the raw science files.
-
-The index is provided by the [Galileo UVS archive guide](https://pds-atmospheres.nmsu.edu/data_and_services/atmospheres_data/Galileo/galileo_ultraviolet.html).
-
-Run the offline Galileo tests with:
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest test_galileo_uv test_galileo_ui -v
-```
+- Search the NASA Exoplanet Archive and view measurements and available NASA imagery.
+- Compare two planets by mass, radius, orbital period and equilibrium temperature. Save a comparison plot as PNG.
+- View session history and export records to CSV.
+- Browse Galileo UVS observations by target, inspect metadata, open PDS labels and download matching DAT and XML files.
+- Downloaded DAT files contain binary data and require a compatible byte decoder. The app does not decode or calibrate spectra.
 
 ## Project structure
 
 ```text
-Nasa Space Research station.py   Toolkit entry point and research tools
-station_ui.py                    Rich menus, tables, prompts, and color theme
-galileo_ui.py                    Galileo instrument and observation browser
-galileo_uv.py                    Galileo UVS observation index loader
-test_galileo_uv.py               Offline loader tests
+main.py                         Desktop application launcher
+desktop_app.py                  PySide6 window and interaction logic
+exoplanets.py                   NASA exoplanet and image searches
+galileo_uv.py                   Galileo index and download functions
 ```
 
-Keep the Python modules in the same folder. The terminal theme uses [DawnBringer 32](https://lospec.com/palette-list/dawnbringer-32), with colors stored locally in `station_ui.py`.
+The interface uses the DawnBringer 32 color palette. Data comes from the [NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/), [NASA Image Library](https://images.nasa.gov/), and [Galileo UVS archive](https://pds-atmospheres.nmsu.edu/data_and_services/atmospheres_data/Galileo/galileo_ultraviolet.html).
 
-## License
-
-See [LICENSE](LICENSE).
+See [LICENSE](LICENSE) for licensing.
