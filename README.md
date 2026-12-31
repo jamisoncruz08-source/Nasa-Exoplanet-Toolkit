@@ -32,15 +32,22 @@ The original `Nasa Space Research station.py` filename also launches the desktop
 
 - Search the NASA Exoplanet Archive and view measurements and available NASA imagery.
 - Compare two planets by mass, radius, orbital period and equilibrium temperature. Save a comparison plot as PNG.
-- View session history and export records to CSV.
+- Save and reopen exoplanet history and the last comparison offline. Export measurements to CSV.
 - Browse Galileo UVS observations by target, inspect metadata, open PDS labels and download matching DAT and XML files.
 - Downloaded DAT files contain binary data and require a compatible byte decoder. The app does not decode or calibrate spectra.
+
+## Saving research sessions
+
+Open **Session data** and choose **Save session** to write a JSON file. After restarting, choose **Open session** and select that file. Confirm replacement if you have planets in the current session. Save your current work first if you want to keep it.
+
+The comparison view restores the saved pair and measurements. Double-click a row in **Session data** to see the stored planet details offline. A fresh search or image request uses NASA services. CSV exports contain the history records only.
 
 ## Project structure
 
 ```text
 main.py                         Desktop application launcher
 desktop_app.py                  PySide6 window and interaction logic
+planet_sessions.py              Saved planet records and comparison snapshots
 exoplanets.py                   NASA exoplanet and image searches
 galileo_uv.py                   Galileo index and download functions
 ```

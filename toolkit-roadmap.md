@@ -9,6 +9,10 @@ Plan three milestones for the PySide6 toolkit, starting with a portable Windows 
 - **Second release — Saved exoplanet sessions.** Save the session history, recorded measurements and last comparison pair. Reopen the file after restarting and verify both planets and their saved values appear together offline.
 - **Third release — Offline Galileo browsing.** Users select a folder and filter observations by target and date. Show target, observation times, archive ID and whether the matching DAT file is present. Verify offline with a complete pair and a label missing its DAT file.
 
+## Saved exoplanet sessions
+
+Use Save session and Open session in Session data. Reopen a JSON snapshot offline to restore the comparison and browse stored records. Verify that an invalid file leaves the active session intact.
+
 ## Galileo data
 
 Read metadata from local XML labels and flag missing fields. Verify field availability against a real label during implementation. The previous Europa sample was missing from the expected project folder.

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from exoplanets import PLANET_FIELDS, MEASUREMENTS, find_planet_image, load_exoplanet
 from galileo_uv import download_observation, load_uvs_index, product_label_url
+from planet_sessions import load_session, save_session
 
 FIELD_LABELS = ("Planet", "Host star", "Discovery method", "Discovery year", "Radius (Earth radii)",
                 "Mass (Earth masses)", "Orbital period (days)", "Equilibrium temperature (K)", "Distance (pc)")
@@ -134,6 +135,7 @@ class ToolkitWindow(QMainWindow):
         self.setWindowTitle("NASA Space Research Toolkit")
         self.resize(1120, 740)
         self.history = {}
+        self.session_generation = 0
         self.observations = []
         self.uv_cache = {}
         self.pool = QThreadPool(self)
@@ -169,19 +171,22 @@ class ToolkitWindow(QMainWindow):
         self.nav.setCurrentRow(0)
         self.statusBar().showMessage("Ready")
 
-    def submit(self, description, function, on_success):
+    def submit(self, description, function, on_success, *, session_bound=True):
         if self.closing:
             return
         key = self.next_job
         self.next_job += 1
-        self.callbacks[key] = on_success
+        self.callbacks[key] = (on_success, self.session_generation if session_bound else None)
         self.statusBar().showMessage(description)
         self.pool.start(Worker(key, function, self.signals))
 
     @Slot(int, object, object)
     def job_finished(self, key, result, error):
-        callback = self.callbacks.pop(key, None)
-        if self.closing or callback is None:
+        job = self.callbacks.pop(key, None)
+        if self.closing or job is None:
+            return
+        callback, generation = job
+        if generation is not None and generation != self.session_generation:
             return
         if error:
             self.statusBar().showMessage("Request failed", 8000)
@@ -246,16 +251,16 @@ class ToolkitWindow(QMainWindow):
                     self.show_planet(planet)
             self.submit("Searching NASA archive…", lambda: load_exoplanet(name), show)
 
-    def show_planet(self, planet):
+    def show_planet(self, planet, *, remember=True):
         self.current_planet = planet
         self.image_button.setEnabled(bool(planet))
         self.image_label.clear()
         self.image_label.setText("Select Load NASA image to view available imagery.")
         self.image_credit.clear()
         fill_table(self.planet_table, [(label, planet.get(key)) for key, label in zip(PLANET_FIELDS, FIELD_LABELS)] if planet else [])
-        if planet:
+        if planet and remember:
             self.remember(planet)
-        else:
+        elif not planet:
             self.statusBar().showMessage("No matching planet found.", 6000)
 
     def load_image(self):
@@ -319,12 +324,19 @@ class ToolkitWindow(QMainWindow):
                 fill_table(self.compare_table, [])
                 QMessageBox.information(self, "Comparison", "One or both planets were not found.")
                 return
-            self.comparison = planets
             for planet in planets:
                 self.remember(planet)
-            self.compare_table.setHorizontalHeaderLabels(["Measurement", *(p["pl_name"] for p in planets)])
-            fill_table(self.compare_table, [(f"{label} ({unit})", *(p.get(key) for p in planets)) for key, label, unit in MEASUREMENTS])
+            self.display_comparison(planets)
         self.submit("Comparing planets…", fetch, show)
+
+    def display_comparison(self, planets):
+        self.comparison = planets
+        names = [p["pl_name"] for p in planets] if planets else ["Planet 1", "Planet 2"]
+        self.compare_table.setHorizontalHeaderLabels(["Measurement", *names])
+        fill_table(self.compare_table, [
+            (f"{label} ({unit})", *(p.get(key) for p in planets))
+            for key, label, unit in MEASUREMENTS
+        ] if planets else [])
 
     def load_comparison_images(self):
         if not self.comparison:
@@ -366,11 +378,64 @@ class ToolkitWindow(QMainWindow):
             QMessageBox.warning(self, "Could not save plot", str(error))
 
     def build_session(self):
-        widget, layout = page("Session data", "Planets researched during this session.")
+        widget, layout = page("Session data", "Double-click a planet to view its saved measurements.")
         self.history_table = table_widget(["Planet", "Host star", "Mass", "Radius"])
         layout.addWidget(self.history_table)
-        layout.addWidget(button("Export CSV", self.export_csv))
+        self.history_table.cellDoubleClicked.connect(self.view_record)
+        actions = QHBoxLayout()
+        actions.addWidget(button("Open session", self.open_session))
+        actions.addWidget(button("Save session", self.save_session))
+        actions.addWidget(button("Export CSV", self.export_csv))
+        layout.addLayout(actions)
         self.stack.addWidget(widget)
+
+    def view_record(self, row, column):
+        planet = list(self.history.values())[row]
+        self.search_name.setText(planet["pl_name"])
+        self.show_planet(planet, remember=False)
+        self.nav.setCurrentRow(0)
+
+    def save_session(self):
+        if not self.history:
+            QMessageBox.information(self, "Save session", "Search for or compare planets first.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save session", "research.session.json", "Toolkit sessions (*.json)")
+        if not path:
+            return
+        try:
+            save_session(path, self.history, self.comparison)
+            self.statusBar().showMessage(f"Saved session to {path}", 8000)
+        except (OSError, ValueError, OverflowError) as error:
+            QMessageBox.warning(self, "Could not save session", str(error))
+
+    def open_session(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open session", "", "Toolkit sessions (*.json)")
+        if not path:
+            return
+        try:
+            history, pair = load_session(path)
+        except (OSError, ValueError, OverflowError, RecursionError) as error:
+            QMessageBox.warning(self, "Could not open session", str(error))
+            return
+        if self.history and QMessageBox.question(
+                self, "Replace current session?", "Opening this file replaces the current history and comparison. Continue?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            return
+        self.session_generation += 1
+        self.history = history
+        self.refresh_history()
+        planet = next(reversed(history.values()))
+        self.search_name.setText(planet["pl_name"])
+        self.show_planet(planet, remember=False)
+        self.first_name.setText(pair[0]["pl_name"] if pair else "")
+        self.second_name.setText(pair[1]["pl_name"] if pair else "")
+        for image, credit in self.compare_images:
+            image.setText("NASA imagery")
+            credit.clear()
+        self.display_comparison(pair)
+        self.nav.setCurrentRow(1 if pair else 2)
+        self.statusBar().showMessage(f"Restored {len(history)} planets from {path}", 8000)
 
     def refresh_history(self):
         fill_table(self.history_table, [(p.get("pl_name"), p.get("hostname"), p.get("pl_bmasse"), p.get("pl_rade")) for p in self.history.values()])
@@ -422,7 +487,7 @@ class ToolkitWindow(QMainWindow):
             self.uv_cache[target] = entries
             if self.target.text().strip().upper() in (target, ""):
                 self.show_uv(entries)
-        self.submit("Loading Galileo index…", lambda: load_uvs_index(target=target), show)
+        self.submit("Loading Galileo index…", lambda: load_uvs_index(target=target), show, session_bound=False)
 
     def show_uv(self, entries):
         self.observations = entries
@@ -455,7 +520,8 @@ class ToolkitWindow(QMainWindow):
         folder = QFileDialog.getExistingDirectory(self, "Choose download folder", documents or str(Path.home()))
         if folder:
             self.submit("Downloading Galileo files…", lambda: download_observation(item.file_name, folder),
-                        lambda paths: QMessageBox.information(self, "Download complete", "\n".join(map(str, paths))))
+                        lambda paths: QMessageBox.information(self, "Download complete", "\n".join(map(str, paths))),
+                        session_bound=False)
 
 
 def main():
